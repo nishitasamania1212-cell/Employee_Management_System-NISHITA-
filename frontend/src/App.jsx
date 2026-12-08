@@ -1,21 +1,39 @@
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import './App.css'
 
-function App() {
-  const [employees, setEmployees] = useState([
-    {
-      id: 1,
-      name: 'Nishita',
-      email: 'nishita@example.com',
-      designation: 'Developer'
-    }
-  ])
+const API_URL = 'http://localhost:5000/api/employees'
 
+function App() {
+  const [employees, setEmployees] = useState([])
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [designation, setDesignation] = useState('')
   const [editId, setEditId] = useState(null)
+  const [loading, setLoading] = useState(true)
+
+  // GET: Fetch employees from MongoDB
+  async function fetchEmployees() {
+    try {
+      const response = await fetch(API_URL)
+
+      if (!response.ok) {
+        throw new Error('Unable to fetch employees')
+      }
+
+      const data = await response.json()
+      setEmployees(data)
+    } catch (error) {
+      alert(error.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Fetch employees when the page loads
+  useEffect(() => {
+    fetchEmployees()
+  }, [])
 
   function resetForm() {
     setName('')
@@ -24,7 +42,8 @@ function App() {
     setEditId(null)
   }
 
-  function handleSubmit(e) {
+  // POST: Add employee | PUT: Update employee
+  async function handleSubmit(e) {
     e.preventDefault()
 
     const cleanName = name.trim()
@@ -63,50 +82,76 @@ function App() {
       return
     }
 
-    if (editId !== null) {
-      setEmployees(employees.map((employee) =>
-        employee.id === editId
-          ? {
-              ...employee,
-              name: cleanName,
-              email: cleanEmail,
-              designation: cleanDesignation
-            }
-          : employee
-      ))
-    } else {
-      setEmployees([
-        ...employees,
-        {
-          id: Date.now(),
-          name: cleanName,
-          email: cleanEmail,
-          designation: cleanDesignation
-        }
-      ])
+    const employeeData = {
+      name: cleanName,
+      email: cleanEmail,
+      designation: cleanDesignation
     }
 
-    resetForm()
+    try {
+      const url = editId
+        ? `${API_URL}/${editId}`
+        : API_URL
+
+      const method = editId ? 'PUT' : 'POST'
+
+      const response = await fetch(url, {
+        method,
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(employeeData)
+      })
+
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Something went wrong')
+      }
+
+      alert(data.message)
+      resetForm()
+      await fetchEmployees()
+    } catch (error) {
+      alert(error.message)
+    }
   }
 
   function handleEdit(employee) {
     setName(employee.name)
     setEmail(employee.email)
     setDesignation(employee.designation)
-    setEditId(employee.id)
+    setEditId(employee._id)
   }
 
-  function handleDelete(id) {
+  // DELETE: Remove employee from MongoDB
+  async function handleDelete(id) {
     const confirmDelete = window.confirm(
       'Are you sure you want to delete this employee?'
     )
 
     if (!confirmDelete) return
 
-    setEmployees(employees.filter((employee) => employee.id !== id))
+    try {
+      const response = await fetch(`${API_URL}/${id}`, {
+        method: 'DELETE'
+      })
 
-    if (editId === id) {
-      resetForm()
+      const data = await response.json()
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Unable to delete employee')
+      }
+
+      alert(data.message)
+
+      if (editId === id) {
+        resetForm()
+      }
+
+      await fetchEmployees()
+    } catch (error) {
+      alert(error.message)
     }
   }
 
@@ -175,7 +220,7 @@ function App() {
         <section className="content-card">
           <div className="section-heading">
             <div>
-              <h2>{editId !== null ? 'Edit Employee' : 'Add New Employee'}</h2>
+              <h2>{editId ? 'Edit Employee' : 'Add New Employee'}</h2>
               <p>Enter employee details below</p>
             </div>
             <span className="form-icon">＋</span>
@@ -214,10 +259,10 @@ function App() {
 
             <div className="form-actions">
               <button className="primary-btn" type="submit">
-                {editId !== null ? 'Update Employee' : '+ Add Employee'}
+                {editId ? 'Update Employee' : '+ Add Employee'}
               </button>
 
-              {editId !== null && (
+              {editId && (
                 <button
                   className="cancel-btn"
                   type="button"
@@ -236,7 +281,9 @@ function App() {
               <h2>Employee Directory</h2>
               <p>Manage your team members</p>
             </div>
-            <span className="employee-count">{employees.length} Members</span>
+            <span className="employee-count">
+              {employees.length} Members
+            </span>
           </div>
 
           <div className="table-wrapper">
@@ -251,7 +298,13 @@ function App() {
               </thead>
 
               <tbody>
-                {employees.length === 0 ? (
+                {loading ? (
+                  <tr>
+                    <td colSpan="4" className="empty-state">
+                      Loading employees...
+                    </td>
+                  </tr>
+                ) : employees.length === 0 ? (
                   <tr>
                     <td colSpan="4" className="empty-state">
                       No employees found. Add your first employee!
@@ -259,7 +312,7 @@ function App() {
                   </tr>
                 ) : (
                   employees.map((employee) => (
-                    <tr key={employee.id}>
+                    <tr key={employee._id}>
                       <td>
                         <div className="employee-name">
                           <div className="employee-avatar">
@@ -268,12 +321,15 @@ function App() {
                           <strong>{employee.name}</strong>
                         </div>
                       </td>
+
                       <td>{employee.email}</td>
+
                       <td>
                         <span className="designation-tag">
                           {employee.designation}
                         </span>
                       </td>
+
                       <td>
                         <div className="table-actions">
                           <button
@@ -283,10 +339,11 @@ function App() {
                           >
                             Edit
                           </button>
+
                           <button
                             className="delete-btn"
                             type="button"
-                            onClick={() => handleDelete(employee.id)}
+                            onClick={() => handleDelete(employee._id)}
                           >
                             Delete
                           </button>
@@ -307,3 +364,4 @@ function App() {
 }
 
 export default App
+
